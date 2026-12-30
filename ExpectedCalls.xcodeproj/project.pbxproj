@@ -14,6 +14,8 @@
 		000000000000000000000018 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* Store.swift */; };
 		000000000000000000000019 /* Rules.c in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000002 /* Rules.c */; };
 		00000000000000000000001A /* ExpectedCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* ExpectedCalls.swift */; };
+		000000000000000000000041 /* Refresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000051 /* Refresh.swift */; };
+		000000000000000000000040 /* Intake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000050 /* Intake.swift */; };
 		00000000000000000000001D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* PrivacyInfo.xcprivacy */; };
 		00000000000000000000001F /* Directory.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* Directory.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		000000000000000000000030 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000031 /* Assets.xcassets */; };
@@ -48,6 +50,8 @@
 		000000000000000000000002 /* Rules.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Rules.c; sourceTree = "<group>"; };
 		000000000000000000000003 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		000000000000000000000005 /* ExpectedCalls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpectedCalls.swift; sourceTree = "<group>"; };
+		000000000000000000000051 /* Refresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Refresh.swift; sourceTree = "<group>"; };
+		000000000000000000000050 /* Intake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intake.swift; sourceTree = "<group>"; };
 		000000000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		000000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		000000000000000000000009 /* Provider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Provider.swift; sourceTree = "<group>"; };
@@ -92,6 +96,8 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000005 /* ExpectedCalls.swift */,
+				000000000000000000000051 /* Refresh.swift */,
+				000000000000000000000050 /* Intake.swift */,
 				000000000000000000000031 /* Assets.xcassets */,
 				000000000000000000000006 /* Info.plist */,
 			);
@@ -230,6 +236,8 @@
 				000000000000000000000018 /* Store.swift in Sources */,
 				000000000000000000000019 /* Rules.c in Sources */,
 				00000000000000000000001A /* ExpectedCalls.swift in Sources */,
+				000000000000000000000041 /* Refresh.swift in Sources */,
+				000000000000000000000040 /* Intake.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

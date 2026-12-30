@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS)
+import Darwin
+#endif
 
 struct Entry: Codable, Identifiable {
     let number: Int64
@@ -10,12 +13,14 @@ struct Entry: Codable, Identifiable {
 enum Store {
     enum Problem: Error { case unavailableGroup, invalidDirectory }
     static var now: Int64 { Int64(Date().timeIntervalSince1970) }
+    #if os(iOS)
     static func location() throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "ExpectedGroup") as? String,
               let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw Problem.unavailableGroup }
         return dir.appendingPathComponent("expected-v1.json")
     }
+    #endif
     static func active(_ entries: [Entry]) throws -> [Entry] {
         var rows = entries.enumerated().map {
             ECRow(number: $0.element.number, until: $0.element.until, source: $0.offset)
@@ -27,6 +32,7 @@ enum Store {
         else { throw Problem.invalidDirectory }
         return rows.prefix(Int(count)).map { entries[$0.source] }
     }
+    #if os(iOS)
     static func read() throws -> [Entry] {
         let url = try location()
         do {
@@ -38,7 +44,18 @@ enum Store {
     }
     // The host is the only writer. A failed read must not erase the last good file.
     static func write(_ entries: [Entry]) throws {
-        try JSONEncoder().encode(active(entries)).write(to: location(),
-            options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let url = try location()
+        var staging = url.deletingLastPathComponent().appendingPathComponent(".expected-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        try JSONEncoder().encode(active(entries)).write(to: staging,
+            options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try staging.setResourceValues(flags)
+        // Publish a fully protected file in one step. Never unlink the old snapshot first.
+        guard Darwin.rename(staging.path, url.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
     }
+    #endif
 }

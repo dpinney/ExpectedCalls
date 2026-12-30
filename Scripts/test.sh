@@ -12,3 +12,9 @@ case "$(uname)" in
 esac
 cc -std=c11 -fPIC "$flag" Core/Rules.c -o "$tmp/rules.so"
 python3 Tests/model.py "$tmp/rules.so"
+
+if [ "$(uname)" = Darwin ]; then
+    cc -c Core/Rules.c -o "$tmp/rules.o"
+    swiftc -import-objc-header Core/Rules.h "$tmp/rules.o" Core/Store.swift Host/Intake.swift Tests/IntakeTests.swift -o "$tmp/intake"
+    "$tmp/intake"
+fi
