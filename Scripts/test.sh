@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cc -std=c11 -Wall -Wextra -Werror -pedantic Core/Rules.c Tests/test.c -o "$tmp/test"
+"$tmp/test"
+python3 Tests/check.py
+case "$(uname)" in
+    Darwin) flag=-dynamiclib ;;
+    *) flag=-shared ;;
+esac
+cc -std=c11 -fPIC "$flag" Core/Rules.c -o "$tmp/rules.so"
+python3 Tests/model.py "$tmp/rules.so"
