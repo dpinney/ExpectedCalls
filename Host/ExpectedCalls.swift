@@ -1,4 +1,5 @@
 import Combine
+import EventKit
 import SwiftUI
 
 @main
@@ -10,6 +11,7 @@ struct ExpectedCallsApp: App {
 @MainActor
 private final class Draft: Identifiable, ObservableObject {
     let original: Entry?
+    let suggestion: CallSuggestion?
     @Published var input = "" { didSet {
         candidates = Intake.scan(input)
         choice = candidates.count == 1 ? candidates.first : nil
@@ -22,13 +24,19 @@ private final class Draft: Identifiable, ObservableObject {
     @Published var error: String?
     @Published var saving = false
 
-    init(_ old: Entry? = nil, text: String = "") {
+    init(_ old: Entry? = nil, text: String = "", suggestion: CallSuggestion? = nil) {
         original = old
+        self.suggestion = suggestion
         if let old {
             input = old.phone
             label = old.label
             duration = 0
             customDate = old.expiry
+        } else if let suggestion {
+            input = Intake.formatted(suggestion.number)
+            label = suggestion.label
+            duration = 0
+            customDate = suggestion.expiry
         } else { input = text }
         candidates = Intake.scan(input)
         choice = candidates.count == 1 ? candidates.first : nil
@@ -45,6 +53,7 @@ private final class Presentation: ObservableObject {
     @Published var draft: Draft?
     @Published var query = ""
     @Published var help = false
+    @Published var sources = false
     @Published var eraseAll = false
     @Published var removing: Entry?
     @Published var error: String?
@@ -54,6 +63,7 @@ private struct Panel: View {
     @Environment(\.scenePhase) private var phase
     @ObservedObject private var directory = Directory.shared
     @StateObject private var ui = Presentation()
+    @ObservedObject private var suggestions = SuggestionCenter.shared
     var body: some View {
         NavigationStack {
             List {
@@ -62,12 +72,21 @@ private struct Panel: View {
                     Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
                 }
                 if directory.storageReady {
-                    if directory.entries.isEmpty { quickStart }
+                    SuggestionSection(center: suggestions, saved: directory.entries, setup: { ui.sources = true }) {
+                        ui.draft = Draft(suggestion: $0)
+                    }
+                    if directory.entries.isEmpty {
+                        if suggestions.ranked.isEmpty { quickStart }
+                        else { Section { Button("Add manually", systemImage: "plus") { ui.draft = Draft() } } }
+                    }
                     else { saved }
                 }
             }
             .listSectionSpacing(.compact)
-            .refreshable { _ = await directory.refresh() }
+            .refreshable {
+                suggestions.refresh()
+                _ = await directory.refresh()
+            }
             .navigationTitle("Expected Calls")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -75,6 +94,7 @@ private struct Panel: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
+                        Button("Suggestion sources", systemImage: "slider.horizontal.3") { ui.sources = true }
                         Button("Refresh caller ID", systemImage: "arrow.clockwise") { Task { _ = await directory.refresh() } }
                         Button("Open Phone settings", systemImage: "gearshape") { Task { await directory.settings() } }
                         Button("Remove all labels", systemImage: "trash", role: .destructive) { ui.eraseAll = true }
@@ -87,6 +107,7 @@ private struct Panel: View {
                 }
             }
             .sheet(item: $ui.draft) { draft in Editor(draft: draft) }
+            .sheet(isPresented: $ui.sources) { SourceSettings(center: suggestions) }
             .sheet(isPresented: $ui.help) { Guide() }
             .confirmationDialog("Remove all saved caller labels?", isPresented: $ui.eraseAll, titleVisibility: .visible) {
                 Button("Remove all", role: .destructive) { change(.clear) }
@@ -96,6 +117,17 @@ private struct Panel: View {
                 Button("Remove", role: .destructive) { change(.remove(item)) }
                 Button("Cancel", role: .cancel) {}
             } message: { item in Text(item.label + "\n" + item.phone) }
+            .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
+                if phase == .active { suggestions.refresh(debounce: true) }
+            }
+            .task(id: phase) {
+                suggestions.foreground(phase == .active)
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                    if !suggestions.inbox.enabled.isEmpty { suggestions.refresh() }
+                }
+            }
             .task(id: phase) {
                 guard phase == .active else { return }
                 _ = await directory.refresh()
@@ -226,6 +258,13 @@ private struct Editor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let item = draft.suggestion {
+                    Section {
+                        Text(item.title).font(.headline)
+                        SuggestionReason(item: item)
+                    } header: { Text("Why this number") }
+                      footer: { Text("Check the source and number. Anyone can claim to be calling, and caller ID can be spoofed.") }
+                }
                 Section {
                     TextField("Number or signature", text: $draft.input, axis: .vertical)
                         .lineLimit(1...4).keyboardType(.phonePad).autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -283,7 +322,7 @@ private struct Editor: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .disabled(draft.saving)
-            .navigationTitle(draft.original == nil ? "New call" : "Edit call")
+            .navigationTitle(draft.original != nil ? "Edit call" : draft.suggestion != nil ? "Review call" : "New call")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(draft.saving) }
@@ -321,11 +360,15 @@ private struct Guide: View {
                     Text("Only the exact incoming +1 number can match. Contacts take priority. Blocked caller ID, alternate lines and switchboards can prevent a match.")
                     Text("A familiar label is a reminder. Caller ID can be spoofed. This app never blocks calls or overrides Focus or screening.")
                 }
+                Section("Suggested calls") {
+                    Text("In Options → Suggestion sources, choose Calendar, Reminders or Shortcuts imports. The app checks activity on this phone. Tap a suggestion to review its number, label and expiry. Only Save sends a suggestion to caller ID.")
+                    Text("Mail and Messages require a Shortcuts automation. An exact number in several sources is a stronger clue. A possible match by name uses a number from Mail and may be wrong.")
+                }
                 Section("In Shortcuts") {
                     Text("Use Expect a Call with a number, short label and duration. Refresh Expected Calls prunes expired entries and reloads caller ID.")
                 }
                 Section("Privacy and expiry") {
-                    Text("Only the selected number, label and expiry are kept locally. Pasted source text stays in the editor. The system keeps a separate copy of active labels.")
+                    Text("Only saved numbers, labels and expiry times go to Phone. The app keeps suggestion data separately on your iPhone. Reset it in Sources. The system keeps its own copy of active labels.")
                     Text("CallKit has no expiry timer for individual numbers. Check for a successful refresh after the deadline, especially if Background App Refresh is off.")
                 }
             }.navigationTitle("Caller ID").toolbar { Button("Done") { dismiss() } }

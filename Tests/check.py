@@ -23,6 +23,24 @@ assert 'if context.isIncremental { context.removeAllIdentificationEntries() }' i
 assert 'context.addIdentificationEntry(' in provider
 for path in root.rglob('*.swift'):
     code = path.read_text()
-    for forbidden in ('addBlockingEntry', 'import Contacts', 'URLSession', 'import EventKit','tel://'):
+    for forbidden in ('addBlockingEntry', 'import Contacts', 'URLSession', 'tel://', 'UIPasteboard.general', 'import ContactsUI'):
         assert forbidden not in code
+    if 'import EventKit' in code:
+        assert path.parent == root / 'Host'
+    if path.parent in (root / 'Core', root / 'Directory'):
+        assert 'Suggestion' not in code
+    if path.name in ('SuggestionInbox.swift', 'SuggestionCenter.swift', 'ActivityReader.swift', 'Suggestions.swift', 'ContextTopics.swift'):
+        for forbidden in ('Directory.shared', 'Store.write(', 'containerURL(', 'CXCallDirectory', 'UserDefaults', 'print('):
+            assert forbidden not in code
+for key in ('NSCalendarsFullAccessUsageDescription', 'NSRemindersFullAccessUsageDescription'):
+    assert h[key] and key not in d
+assert 'NSContactsUsageDescription' not in h
+host_sources = config.split('00000000000000000000001B /* Sources */ = {')[1].split('runOnlyForDeploymentPostprocessing')[0]
+for path in (root / 'Host').glob('*.swift'):
+    assert config.count(path.name + ' in Sources') == 2
+    assert path.name + ' in Sources' in host_sources
+reader = (root / 'Host' / 'ActivityReader.swift').read_text()
+for mutation in ['.save(', '.remove(', '.commit(', '.saveCalendar(', '.removeCalendar(']:
+    assert 'store' + mutation not in reader
+assert '.canceled' in reader and '.declined' in reader and 'isCompleted' in reader
 print('PASS static checks of group, extension metadata, target wiring and identification-only source')
