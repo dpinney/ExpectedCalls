@@ -9,16 +9,33 @@ struct SuggestionInbox: Codable, Equatable, Sendable {
     private(set) var lastMail: Date?
     private(set) var salt = UUID()
 
+    // Missing fields decode to off when upgrading an earlier inbox.
+    var aiEnabled: Bool?
+    var autoEnabled: Bool?
+    var learning: CallLearning?
+
+    mutating func setAI(_ on: Bool) {
+        aiEnabled = on
+        if !on {
+            for index in imports.indices {
+                imports[index].modelDirection = nil
+                imports[index].modelLabel = nil
+            }
+        }
+    }
+
     mutating func set(_ source: CallSource, enabled on: Bool) {
         if on { enabled.insert(source); return }
         enabled.remove(source)
+        learning?.forget(source)
         imports.removeAll { $0.source == source }
         if source == .mail { lastMail = nil; salt = UUID() }
-        if enabled.isEmpty { muted.removeAll() }
+        if enabled.isEmpty { muted.removeAll(); learning = learning.map { _ in CallLearning() } }
     }
 
     mutating func prune(now: Date) {
         imports.removeAll { !enabled.contains($0.source) || $0.expiry <= now }
+        learning?.prune(now: now)
         muted = muted.filter { $0.value > now }
         if let date = lastMail, now.timeIntervalSince(date) >= 72 * 3600 { lastMail = nil }
     }
@@ -30,10 +47,12 @@ struct SuggestionInbox: Codable, Equatable, Sendable {
         }
     }
 
-    mutating func unhide() { muted.removeAll() }
+    mutating func unhide() { muted.removeAll(); learning?.unhide() }
 
     mutating func clearImports() {
         imports.removeAll()
+        learning?.forget(.mail)
+        learning?.forget(.shared)
         lastMail = nil
         salt = UUID()
     }
@@ -56,7 +75,12 @@ struct SuggestionInbox: Codable, Equatable, Sendable {
                 continue
             }
             imports.removeAll { $0.repeats(item) }
-            imports.append(item)
+            var value = item
+            if aiEnabled != true {
+                value.modelDirection = nil
+                value.modelLabel = nil
+            }
+            imports.append(value)
         }
         imports = Array(imports.suffix(128))
     }

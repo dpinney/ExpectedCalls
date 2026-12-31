@@ -17,9 +17,10 @@ if [ "$(uname)" = Darwin ]; then
     cc -c Core/Rules.c -o "$tmp/rules.o"
     swiftc -import-objc-header Core/Rules.h "$tmp/rules.o" Core/Store.swift Host/Intake.swift Tests/IntakeTests.swift -o "$tmp/intake"
     "$tmp/intake"
-    for suite in SuggestionTests InboxTests; do
+    for suite in SuggestionTests InboxTests BusinessTests InferenceTests LearningTests AutomaticTests; do
         swiftc -import-objc-header Core/Rules.h "$tmp/rules.o" Core/Store.swift Host/Intake.swift \
             Host/ContextTopics.swift Host/Suggestions.swift Host/SuggestionInbox.swift \
+            Host/BusinessQuery.swift Host/InferenceRules.swift Host/CallLearning.swift Host/AutomaticPlan.swift \
             "Tests/$suite.swift" -o "$tmp/$suite"
         "$tmp/$suite"
     done

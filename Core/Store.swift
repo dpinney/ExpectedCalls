@@ -3,10 +3,12 @@ import Foundation
 import Darwin
 #endif
 
-struct Entry: Codable, Identifiable {
+struct Entry: Codable, Identifiable, Equatable, Sendable {
     let number: Int64
     let label: String
     let until: Int64
+    // Absent in older snapshots and on all labels the user saves.
+    var automatic: Bool? = nil
     var id: Int64 { number }
 }
 

@@ -18,31 +18,41 @@ final class Directory: ObservableObject {
     @Published private(set) var storageReady = false
     private var last: Task<Void, Never>?
     private var generation = 0
+    private var nextAutomatic: Int64?
 
     var enabled: Bool { loadedAt != nil && notice == nil }
     var nextExpiry: Int64? { entries.map(\.until).min() }
 
     @discardableResult
-    func apply(_ change: Edit) async throws -> Bool {
+    func apply(_ change: Edit, check: Int64? = nil, force: Bool = false,
+               valid: @escaping @MainActor () -> Bool = { true }) async throws -> Bool {
         let predecessor = last
         generation += 1
         let ticket = generation
         busy = true
         let result = Task { @MainActor in
             await predecessor?.value
-            return try await self.commit(change)
+            guard valid() else { return false }
+            if case .automatic = change { self.nextAutomatic = check }
+            if case .clear = change { self.nextAutomatic = nil }
+            return try await self.commit(change, force: force)
         }
         last = Task { _ = await result.result }
         defer { if ticket == generation { last = nil; busy = false } }
         return try await result.value
     }
 
-    private func commit(_ change: Edit) async throws -> Bool {
+    private func commit(_ change: Edit, force: Bool) async throws -> Bool {
         do {
             let previous = try Store.read()
+            let alreadyLoaded = enabled && entries == previous
             entries = previous
             storageReady = true
             let current = try change.applying(to: previous, at: Store.now)
+            if case .automatic = change, !force, current == previous, alreadyLoaded {
+                reschedule()
+                return true
+            }
             try Store.write(current)
             entries = try Store.read()
         } catch let problem as Edit.Problem {
@@ -102,12 +112,13 @@ final class Directory: ObservableObject {
 
     private func reschedule(retry: Bool = false) {
         let scheduler = BGTaskScheduler.shared
-        guard nextExpiry != nil || retry else {
+        guard nextExpiry != nil || nextAutomatic != nil || retry else {
             scheduler.cancel(taskRequestWithIdentifier: Self.refreshID)
             return
         }
         let request = BGAppRefreshTaskRequest(identifier: Self.refreshID)
-        var earliest = nextExpiry ?? Int64.max
+        var earliest = min(nextExpiry ?? Int64.max, nextAutomatic ?? Int64.max)
+        if earliest <= Store.now { earliest = Store.now + 60 }
         if retry {
             let fallback = Store.now + 1800
             earliest = earliest > Store.now ? min(earliest, fallback) : fallback
@@ -115,6 +126,20 @@ final class Directory: ObservableObject {
         request.earliestBeginDate = Date(timeIntervalSince1970: Double(earliest))
         // Background App Refresh is discretionary. Foreground and Shortcuts paths remain available.
         try? scheduler.submit(request)
+    }
+}
+
+// The serialized queue checks scan freshness immediately before the write.
+// Import actions cannot publish a number directly.
+@MainActor
+enum AutomaticRefresh {
+    @discardableResult
+    static func sync(_ plan: AutomaticPlan, force: Bool = false,
+                     valid: @escaping @MainActor () -> Bool) async -> Bool {
+        do {
+            return try await Directory.shared.apply(.automatic(plan.entries), check: plan.nextCheck,
+                                                    force: force, valid: valid)
+        } catch { return false }
     }
 }
 
@@ -139,11 +164,11 @@ final class RefreshDelegate: NSObject, UIApplicationDelegate {
         BGTaskScheduler.shared.register(forTaskWithIdentifier: Directory.refreshID, using: .main) { task in
             Directory.shared.prepareForBackgroundRefresh()
             let completion = RefreshCompletion(task)
-            task.expirationHandler = { completion.finish(false) }
-            Task { @MainActor in
-                let success = await Directory.shared.refresh()
+            let worker = Task { @MainActor in
+                let success = await SuggestionCenter.shared.scheduledRefresh()
                 completion.finish(success)
             }
+            task.expirationHandler = { worker.cancel(); completion.finish(false) }
         }
         return true
     }
@@ -182,10 +207,10 @@ struct ExpectCall: AppIntent {
 
 struct RefreshExpectedCalls: AppIntent {
     static var title: LocalizedStringResource { "Refresh Expected Calls" }
-    static var description: IntentDescription { "Drop expired labels and ask Phone to reload caller ID. Returns no caller details." }
+    static var description: IntentDescription { "Recheck automatic labels if enabled, drop expired labels and reload caller ID. Returns no caller details." }
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let ok = try await Directory.shared.apply(.refresh)
+        let ok = await SuggestionCenter.shared.scheduledRefresh()
         return .result(value: ok ? "Caller ID refreshed" : "Open Expected Calls to check caller ID.")
     }
 }

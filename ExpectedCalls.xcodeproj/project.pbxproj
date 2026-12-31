@@ -16,6 +16,13 @@
 		00000000000000000000001A /* ExpectedCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* ExpectedCalls.swift */; };
 		000000000000000000000041 /* Refresh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000051 /* Refresh.swift */; };
 		000000000000000000000040 /* Intake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000050 /* Intake.swift */; };
+		000000000000000000000080 /* AutomaticPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000090 /* AutomaticPlan.swift */; };
+		000000000000000000000081 /* BusinessLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000091 /* BusinessLookup.swift */; };
+		000000000000000000000082 /* BusinessQuery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000092 /* BusinessQuery.swift */; };
+		000000000000000000000083 /* CallInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000093 /* CallInference.swift */; };
+		000000000000000000000084 /* CallLearning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000094 /* CallLearning.swift */; };
+		000000000000000000000085 /* InferenceRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000095 /* InferenceRules.swift */; };
+		000000000000000000000086 /* SuggestionReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000096 /* SuggestionReview.swift */; };
 		000000000000000000000060 /* ActivityReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000070 /* ActivityReader.swift */; };
 		000000000000000000000061 /* ContextTopics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000071 /* ContextTopics.swift */; };
 		000000000000000000000062 /* SuggestionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000072 /* SuggestionCenter.swift */; };
@@ -58,6 +65,13 @@
 		000000000000000000000005 /* ExpectedCalls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpectedCalls.swift; sourceTree = "<group>"; };
 		000000000000000000000051 /* Refresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Refresh.swift; sourceTree = "<group>"; };
 		000000000000000000000050 /* Intake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Intake.swift; sourceTree = "<group>"; };
+		000000000000000000000090 /* AutomaticPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticPlan.swift; sourceTree = "<group>"; };
+		000000000000000000000091 /* BusinessLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusinessLookup.swift; sourceTree = "<group>"; };
+		000000000000000000000092 /* BusinessQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BusinessQuery.swift; sourceTree = "<group>"; };
+		000000000000000000000093 /* CallInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallInference.swift; sourceTree = "<group>"; };
+		000000000000000000000094 /* CallLearning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLearning.swift; sourceTree = "<group>"; };
+		000000000000000000000095 /* InferenceRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InferenceRules.swift; sourceTree = "<group>"; };
+		000000000000000000000096 /* SuggestionReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionReview.swift; sourceTree = "<group>"; };
 		000000000000000000000070 /* ActivityReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityReader.swift; sourceTree = "<group>"; };
 		000000000000000000000071 /* ContextTopics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextTopics.swift; sourceTree = "<group>"; };
 		000000000000000000000072 /* SuggestionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionCenter.swift; sourceTree = "<group>"; };
@@ -110,6 +124,13 @@
 				000000000000000000000005 /* ExpectedCalls.swift */,
 				000000000000000000000051 /* Refresh.swift */,
 				000000000000000000000050 /* Intake.swift */,
+				000000000000000000000090 /* AutomaticPlan.swift */,
+				000000000000000000000091 /* BusinessLookup.swift */,
+				000000000000000000000092 /* BusinessQuery.swift */,
+				000000000000000000000093 /* CallInference.swift */,
+				000000000000000000000094 /* CallLearning.swift */,
+				000000000000000000000095 /* InferenceRules.swift */,
+				000000000000000000000096 /* SuggestionReview.swift */,
 				000000000000000000000070 /* ActivityReader.swift */,
 				000000000000000000000071 /* ContextTopics.swift */,
 				000000000000000000000072 /* SuggestionCenter.swift */,
@@ -256,6 +277,13 @@
 				00000000000000000000001A /* ExpectedCalls.swift in Sources */,
 				000000000000000000000041 /* Refresh.swift in Sources */,
 				000000000000000000000040 /* Intake.swift in Sources */,
+				000000000000000000000080 /* AutomaticPlan.swift in Sources */,
+				000000000000000000000081 /* BusinessLookup.swift in Sources */,
+				000000000000000000000082 /* BusinessQuery.swift in Sources */,
+				000000000000000000000083 /* CallInference.swift in Sources */,
+				000000000000000000000084 /* CallLearning.swift in Sources */,
+				000000000000000000000085 /* InferenceRules.swift in Sources */,
+				000000000000000000000086 /* SuggestionReview.swift in Sources */,
 				000000000000000000000060 /* ActivityReader.swift in Sources */,
 				000000000000000000000061 /* ContextTopics.swift in Sources */,
 				000000000000000000000062 /* SuggestionCenter.swift in Sources */,

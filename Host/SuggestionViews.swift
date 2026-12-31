@@ -4,6 +4,7 @@ struct SuggestionSection: View {
     @ObservedObject var center: SuggestionCenter
     let saved: [Entry]
     let setup: () -> Void
+    let lookup: (String) -> Void
     let review: (CallSuggestion) -> Void
     @State private var expanded = false
 
@@ -30,7 +31,7 @@ struct SuggestionSection: View {
                 if !center.failed.isDisjoint(with: center.inbox.enabled) {
                     Button("Check source access", systemImage: "exclamationmark.triangle", action: setup)
                 }
-                if rows.isEmpty {
+                if rows.isEmpty && center.businesses.isEmpty {
                     Text(center.busy ? "Checking for callbacks…" : "No new likely calls")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if !center.busy && center.inbox.enabled.contains(.mail) && center.inbox.lastMail == nil {
@@ -58,6 +59,16 @@ struct SuggestionSection: View {
                         Button("Hide for 7 days", systemImage: "eye.slash") { center.hide(item) }.tint(.indigo)
                     }
                 }
+                ForEach(center.businesses, id: \.self) { name in
+                    Button { lookup(name) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(name).font(.headline).foregroundStyle(.primary)
+                                Text("Find a number in Apple Maps").font(.caption)
+                            }
+                        } icon: { Image(systemName: "map") }
+                    }.accessibilityHint("Review the search text before searching Apple Maps")
+                }
                 if rows.count > 3 {
                     Button(expanded ? "Show fewer" : "Show all \(rows.count)") { expanded.toggle() }
                 }
@@ -72,7 +83,7 @@ struct SuggestionSection: View {
                 }
             }
         } footer: {
-            if !rows.isEmpty { Text("Tap to review. Swipe to hide for a week. Only saved labels appear on calls.") }
+            if !rows.isEmpty { Text("Tap to review. Swipe to hide for a week.") }
         }
     }
 }
@@ -82,6 +93,11 @@ struct SuggestionReason: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.reason)
+            if item.analyzed {
+                Label("On-device analysis", systemImage: "sparkles")
+                if let name = item.business { Text(name) }
+                if let timing = item.timing { Text("Possible timing · \(timing)") }
+            }
             Text(item.sources.map(\.name).joined(separator: " + ")).fontWeight(.medium)
             if let date = item.date {
                 let stamp = date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
@@ -137,6 +153,7 @@ struct SourceSettings: View {
                   footer: {
                     Text("Only text sent to these actions is checked. Choose trusted senders. Actions can run while locked after first unlock. Turning a source off clears its imports.")
                 }
+                preferences
                 Section {
                     if !center.inbox.muted.isEmpty {
                         Button("Restore hidden suggestions") { center.restoreHidden() }
@@ -148,7 +165,7 @@ struct SourceSettings: View {
                         .disabled(center.asking != nil)
                 } header: { Text("On-device storage") }
                   footer: {
-                    Text("The app keeps numbers, times, matching clues and fingerprints of name pairs from subjects for up to 72 hours of suggestions. It discards message text. Hidden numbers stay hidden for seven days. Expired records are pruned on refresh. Reset leaves saved caller ID labels alone.")
+                    Text("The app keeps numbers, times, matching clues and fingerprints of name pairs from subjects for up to 72 hours of suggestions. It discards message text. Hidden numbers stay hidden for seven days. Expired records are pruned on refresh. Reset clears learning and automatic labels. It keeps manual labels.")
                 }
             }
             .navigationTitle("Sources").navigationBarTitleDisplayMode(.inline)
@@ -157,6 +174,40 @@ struct SourceSettings: View {
                 Button("Reset suggestions", role: .destructive) { center.reset(); receipt = nil }
             }
         }.privacySensitive()
+    }
+
+    @ViewBuilder private var preferences: some View {
+        Section {
+            Toggle(isOn: Binding(get: { center.inbox.aiEnabled == true }, set: center.setAI)) {
+                Label("On-device AI", systemImage: "sparkles")
+            }.disabled(center.inbox.aiEnabled != true && !CallInference.available)
+            Text(CallInference.availability).font(.footnote).foregroundStyle(.secondary)
+        } header: { Text("Understand call details") }
+          footer: {
+            Text("Apple Intelligence checks short excerpts for who will call, the business, purpose and timing. It can make mistakes. The basic rules still work without AI. No cloud model or API key.")
+        }
+
+        Section {
+            Toggle(isOn: Binding(get: { center.inbox.learning != nil }, set: center.setLearning)) {
+                Label("Learn from reviews", systemImage: "checklist")
+            }
+            if let history = center.inbox.learning, history.count > 0 {
+                Button("Forget \(history.count) reviews", role: .destructive) { center.setLearning(true) }
+            }
+        } footer: {
+            Text("Approvals, hidden suggestions and number corrections change the order of future matches. Up to 256 decisions stay on this iPhone for at most 90 days. Turning this off erases them.")
+        }
+
+        Section {
+            Toggle(isOn: Binding(get: { center.inbox.autoEnabled == true }, set: center.setAutomatic)) {
+                Label("Automatic labels", systemImage: "clock.arrow.circlepath")
+            }
+            if center.inbox.autoEnabled == true && center.inbox.enabled.isDisjoint(with: [.calendar, .reminder]) {
+                Text("Enable Calendar or Reminders to provide call times.").font(.footnote).foregroundStyle(.orange)
+            }
+        } footer: {
+            Text("Show “Likely” labels without review for timed incoming calls with one number confirmed by another source or two prior approvals on separate days. The window opens one hour before and closes two hours after, at most four hours from the start. iOS can delay updates. Turning this off removes automatic labels on refresh.")
+        }
     }
 
     private func switchRow(_ source: CallSource) -> some View {

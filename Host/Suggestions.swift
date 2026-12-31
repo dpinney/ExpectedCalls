@@ -10,18 +10,23 @@ struct CallContext: Sendable {
     let details: String
     let date: Date?
     let end: Date?
+    var timed = true
+    var hint: InferenceHint? = nil
 }
 
 struct CallSuggestion: Identifiable, Sendable {
     var id: Int64 { number }
     let number: Int64
-    let label: String
+    var label: String
     let title: String
     let sources: [CallSource]
-    let reason: String
+    var reason: String
     let date: Date?
     let expiry: Date
-    let score: Int
+    var score: Int
+    var business: String? = nil
+    var timing: String? = nil
+    var analyzed = false
 }
 
 // Keep a small set of facts for imports. Original text and event titles are never serialized.
@@ -32,13 +37,19 @@ struct CallEvidence: Codable, Equatable, Sendable {
     let expiry: Date
     var topics: ContextTopics = .empty
     fileprivate let activity: Activity
-    fileprivate let inbound: Bool
+    let inbound: Bool
+    // Only a grounded direction and allowlisted category may persist with imports.
+    var modelDirection: InferenceHint.Direction? = nil
+    var modelLabel: String? = nil
+    var singleLineNumber: Bool? = nil
+    var modelIncoming: Bool { modelDirection == .incoming }
     fileprivate let direct: Bool
     var label: String { activity == .unknown && inbound ? "Callback" : activity.rawValue }
 
     func repeats(_ other: CallEvidence) -> Bool {
         source == other.source && number == other.number && topics == other.topics &&
-            activity == other.activity && inbound == other.inbound && direct == other.direct
+            activity == other.activity && inbound == other.inbound && direct == other.direct &&
+            singleLineNumber == other.singleLineNumber
     }
 }
 
@@ -77,6 +88,20 @@ enum SuggestionEngine {
     private static let conference = Pattern(#"\b(?:(?:dial|call)[ -]in|conference (?:id|code|call|bridge)|meeting (?:id|passcode)|join (?:by |via )?phone|one tap mobile|passcode|zoom|meet\.google|teams\.microsoft|teams meeting|webex|google meet)\b"#)
     private static let recipient = Pattern(#"\b(?:your (?:phone|mobile|number)|customer (?:phone|number)|(?:call|text|reach|contact)(?:ing)? you (?:at|on)|fax|text only)\b"#)
     private static let footer = Pattern(#"(?m)\b(?:unsubscribe|manage (?:your )?(?:email )?preferences|view (?:this email )?in (?:a |your )?browser|privacy policy|all rights reserved)\b|^\s*(?:>+|On [^\n]{1,200} wrote:|--+\s*Original Message)"#)
+
+    static func usefulForLookup(_ context: CallContext) -> Bool {
+        let text = context.title + "\n" + context.details
+        return context.hint?.direction != .outgoing && !ignore.matches(text) && !conference.matches(text) &&
+            !outgoing.matches(text) && !selfCall.matches(text) &&
+            (incoming.matches(text) || activities.contains { $0.0.matches(text) } || context.hint?.business != nil)
+    }
+
+    static func explicitIncoming(_ context: CallContext) -> Bool {
+        let raw = context.title + "\n" + context.details
+        let conflicting = raw.replacingOccurrences(of: #"(?im)^\s*call from\b"#, with: "", options: .regularExpression)
+        return !outgoing.matches(conflicting) && !selfCall.matches(raw) &&
+            raw.range(of: #"(?i)\b(?:might|may|should|could|missed|voicemail|previously|call back|call them|return their call|if needed|if necessary)\b"#, options: .regularExpression) == nil
+    }
 
     private static let hour: TimeInterval = 3600
     private static func expiry(_ context: CallContext, now: Date) -> Date? {
@@ -128,9 +153,15 @@ enum SuggestionEngine {
             let inbound = onlyOne ? incomingText : localCue
             if !onlyOne && incomingText && !inbound { return nil }
             if !inbound && (onlyOne ? outgoingText : outgoing.matches(hit.line)) { return nil }
-            return CallEvidence(source: context.source, number: hit.number, date: context.date ?? (imported ? now : nil),
+            var hitEvidence = CallEvidence(source: context.source, number: hit.number, date: context.date ?? (imported ? now : nil),
                                 expiry: until, activity: onlyOne || inbound ? activity : .unknown, inbound: inbound,
                                 direct: tagged.matches(hit.line))
+            hitEvidence.singleLineNumber = onlyOne && Intake.scan(text) == [hit.number]
+            if onlyOne, let hint = context.hint {
+                hitEvidence.modelDirection = hint.direction
+                hitEvidence.modelLabel = hint.label
+            }
+            return hitEvidence
         }
     }
 
@@ -145,6 +176,7 @@ enum SuggestionEngine {
             score = 8 + (age <= 6 ? 12 : age <= 24 ? 8 : 2)
         }
         if item.inbound { score += 54 }
+        else if item.modelIncoming { score += 40 }
         if item.activity != .unknown { score += 32 }
         if item.direct { score += 10 }
         return score
@@ -159,8 +191,8 @@ enum SuggestionEngine {
                 .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             hits.append((item, heading.isEmpty ? item.label : heading, points(item, now: now), inferred))
         }
-        let live = Array(contexts.prefix(512))
-        let imports = stored.prefix(512).filter { $0.expiry > now }
+        let live = contexts.prefix(512).filter { $0.hint?.direction != .outgoing }
+        let imports = stored.prefix(512).filter { $0.expiry > now && $0.modelDirection != .outgoing }
         for item in imports { add(item) }
         for context in live {
             if Task.isCancelled { return [] }
@@ -178,7 +210,7 @@ enum SuggestionEngine {
             let tasks = matches.filter { $0.item.source == .calendar || $0.item.source == .reminder }
             let exact = tasks.filter { !$0.inferred }
             let anchor = (exact.isEmpty ? tasks : exact).max(by: { $0.score < $1.score }) ?? best
-            guard !tasks.isEmpty || item.inbound || item.activity != .unknown else { return nil }
+            guard !tasks.isEmpty || item.inbound || item.modelIncoming || item.activity != .unknown else { return nil }
             // A unique name pair can surface a plain appointment today, but
             // must contribute less than an exact number in a second source.
             let bonus = anchor.inferred ? 4 : tasks.isEmpty ? 0 : 16 * (sources.count - 1)
@@ -186,12 +218,18 @@ enum SuggestionEngine {
             guard score >= 46 else { return nil }
             let reason: String
             if anchor.inferred { reason = "Possible match by name · Number from Mail" }
+            else if item.modelIncoming && !item.inbound { reason = "Possible incoming call" }
             else if item.inbound { reason = "Callback mentioned" }
             else if item.activity != .unknown { reason = "\(item.label) details" }
             else { reason = "Phone number near a scheduled task" }
-            let label = anchor.item.activity == .unknown ? item.label : anchor.item.label
+            let fallback = anchor.item.activity == .unknown ? item.label : anchor.item.label
+            let label = anchor.item.modelLabel ?? item.modelLabel ?? fallback
+            let hint = live.first { $0.source == anchor.item.source && $0.date == anchor.item.date &&
+                $0.hint != nil && String($0.title.prefix(72)) == anchor.title }?.hint
+            let analyzed = hint != nil || item.modelDirection != nil || anchor.item.modelDirection != nil
             return CallSuggestion(number: number, label: label, title: anchor.title, sources: sources,
-                                  reason: reason, date: anchor.item.date, expiry: anchor.item.expiry, score: score)
+                                  reason: reason, date: anchor.item.date, expiry: anchor.item.expiry, score: score,
+                                  business: hint?.business, timing: hint?.timing, analyzed: analyzed)
         }
         return ranked.sorted { $0.score == $1.score ? $0.number < $1.number : $0.score > $1.score }
     }

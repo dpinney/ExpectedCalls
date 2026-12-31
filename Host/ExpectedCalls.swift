@@ -23,10 +23,12 @@ private final class Draft: Identifiable, ObservableObject {
     @Published var customDate = Date().addingTimeInterval(86400)
     @Published var error: String?
     @Published var saving = false
+    @Published var lookup: String?
 
-    init(_ old: Entry? = nil, text: String = "", suggestion: CallSuggestion? = nil) {
+    init(_ old: Entry? = nil, text: String = "", suggestion: CallSuggestion? = nil, lookup: String? = nil) {
         original = old
         self.suggestion = suggestion
+        self.lookup = lookup
         if let old {
             input = old.phone
             label = old.label
@@ -40,6 +42,20 @@ private final class Draft: Identifiable, ObservableObject {
         } else { input = text }
         candidates = Intake.scan(input)
         choice = candidates.count == 1 ? candidates.first : nil
+    }
+    func findBusiness() {
+        if let business = suggestion?.business, !business.isEmpty {
+            lookup = business
+        } else {
+            let seed = BusinessQuery.seed(suggestion?.title ?? "")
+            lookup = seed.isEmpty ? BusinessQuery.seed(label) : seed
+        }
+    }
+    func useBusiness(_ number: Int64, _ name: String) {
+        input = Intake.formatted(number)
+        label = name
+        error = nil
+        lookup = nil
     }
     var until: Int64 { duration == 0 ? Int64(customDate.timeIntervalSince1970) : Store.now + Int64(duration) }
     var entry: Entry? {
@@ -64,6 +80,10 @@ private struct Panel: View {
     @ObservedObject private var directory = Directory.shared
     @StateObject private var ui = Presentation()
     @ObservedObject private var suggestions = SuggestionCenter.shared
+    private var pollSeconds: Int {
+        guard phase == .active, !suggestions.inbox.enabled.isEmpty else { return 0 }
+        return suggestions.inbox.autoEnabled == true ? 60 : 300
+    }
     var body: some View {
         NavigationStack {
             List {
@@ -72,7 +92,8 @@ private struct Panel: View {
                     Section { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
                 }
                 if directory.storageReady {
-                    SuggestionSection(center: suggestions, saved: directory.entries, setup: { ui.sources = true }) {
+                    SuggestionSection(center: suggestions, saved: directory.entries,
+                                      setup: { ui.sources = true }, lookup: { ui.draft = Draft(lookup: $0) }) {
                         ui.draft = Draft(suggestion: $0)
                     }
                     if directory.entries.isEmpty {
@@ -94,8 +115,10 @@ private struct Panel: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
+                        Button("Find a business", systemImage: "map") { ui.draft = Draft(lookup: "") }
+                            .disabled(!directory.storageReady || directory.entries.count >= 256)
                         Button("Suggestion sources", systemImage: "slider.horizontal.3") { ui.sources = true }
-                        Button("Refresh caller ID", systemImage: "arrow.clockwise") { Task { _ = await directory.refresh() } }
+                        Button("Refresh caller ID", systemImage: "arrow.clockwise", action: refresh)
                         Button("Open Phone settings", systemImage: "gearshape") { Task { await directory.settings() } }
                         Button("Remove all labels", systemImage: "trash", role: .destructive) { ui.eraseAll = true }
                             .disabled(directory.entries.isEmpty)
@@ -109,8 +132,10 @@ private struct Panel: View {
             .sheet(item: $ui.draft) { draft in Editor(draft: draft) }
             .sheet(isPresented: $ui.sources) { SourceSettings(center: suggestions) }
             .sheet(isPresented: $ui.help) { Guide() }
-            .confirmationDialog("Remove all saved caller labels?", isPresented: $ui.eraseAll, titleVisibility: .visible) {
+            .confirmationDialog("Remove all caller labels?", isPresented: $ui.eraseAll, titleVisibility: .visible) {
                 Button("Remove all", role: .destructive) { change(.clear) }
+            } message: {
+                if suggestions.inbox.autoEnabled == true { Text("This also turns off automatic labels.") }
             }
             .alert("Remove this caller label?", isPresented: Binding(get: { ui.removing != nil },
                 set: { if !$0 { ui.removing = nil } }), presenting: ui.removing) { item in
@@ -123,14 +148,16 @@ private struct Panel: View {
             .task(id: phase) {
                 suggestions.foreground(phase == .active)
                 guard phase == .active else { return }
-                while !Task.isCancelled {
-                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                    if !suggestions.inbox.enabled.isEmpty { suggestions.refresh() }
-                }
-            }
-            .task(id: phase) {
-                guard phase == .active else { return }
                 _ = await directory.refresh()
+            }
+            .task(id: pollSeconds) {
+                let interval = pollSeconds
+                guard interval > 0 else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    suggestions.refresh()
+                }
             }
             .task(id: phase == .active && directory.storageReady ? directory.nextExpiry : nil) {
                 guard phase == .active, directory.storageReady, let expiry = directory.nextExpiry else { return }
@@ -145,10 +172,23 @@ private struct Panel: View {
         .privacySensitive()
     }
 
+    private func refresh() {
+        suggestions.refresh()
+        Task { _ = await directory.refresh() }
+    }
+
     private func change(_ edit: Edit) {
         ui.error = nil
+        if case .clear = edit, !suggestions.stopAutomatic() {
+            ui.error = "Couldn’t turn off automatic labels. Unlock your phone and try again."
+            return
+        }
         Task {
-            do { _ = try await directory.apply(edit); ui.query = "" }
+            do {
+                _ = try await directory.apply(edit)
+                if case .remove(let entry) = edit { suggestions.removed(entry) }
+                ui.query = ""
+            }
             catch { ui.error = error.localizedDescription; _ = await directory.refresh() }
         }
     }
@@ -170,9 +210,8 @@ private struct Panel: View {
                 }
                 Spacer()
                 if directory.busy { ProgressView() }
-                else { Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { _ = await directory.refresh() }
-                }.labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44) }
+                else { Button("Refresh", systemImage: "arrow.clockwise", action: refresh)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).frame(minWidth: 44, minHeight: 44) }
             }
             if let notice = directory.notice {
                 VStack(alignment: .leading, spacing: 12) {
@@ -210,7 +249,7 @@ private struct Panel: View {
                 }.frame(maxWidth: .infinity).buttonStyle(.bordered)
             }.padding(.vertical, 6)
         } footer: {
-            Text("Paste a phone number or a signature to review it. Only labels you save enter the directory.")
+            Text("Paste a number or signature to review it. For a business without a number, use Find a business in Options.")
         }
     }
 
@@ -230,6 +269,12 @@ private struct Panel: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.label).font(.headline)
+                            if entry.automatic == true {
+                                Label("Automatic", systemImage: "clock.arrow.circlepath")
+                                    .font(.caption.weight(.medium)).foregroundStyle(.indigo)
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(Color.indigo.opacity(0.10), in: Capsule())
+                            }
                             Text(entry.phone).font(.subheadline.monospacedDigit())
                             Label(entry.expiry.formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
                                 .font(.caption).foregroundStyle(.secondary).accessibilityLabel("Expires \(entry.expiry.formatted())")
@@ -262,8 +307,18 @@ private struct Editor: View {
                     Section {
                         Text(item.title).font(.headline)
                         SuggestionReason(item: item)
-                    } header: { Text("Why this number") }
+                        if draft.choice != item.number {
+                            Text(Intake.formatted(item.number)).monospacedDigit()
+                        }
+                    } header: { Text(draft.choice == item.number ? "Why this number" : "Original suggestion") }
                       footer: { Text("Check the source and number. Anyone can claim to be calling, and caller ID can be spoofed.") }
+                }
+                if draft.original?.automatic == true {
+                    Section {
+                        Label("Automatic label", systemImage: "clock.arrow.circlepath")
+                        Text("Save to make this a manual label. It will stay until the expiry you choose.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 Section {
                     TextField("Number or signature", text: $draft.input, axis: .vertical)
@@ -271,6 +326,7 @@ private struct Editor: View {
                     PasteButton(payloadType: String.self) { values in
                         if let text = values.first { draft.input = text }
                     }
+                    Button("Find a business", systemImage: "map") { draft.findBusiness() }
                     if !draft.input.isEmpty && draft.candidates.isEmpty {
                         Text(draft.input.utf8.count > 4096 ? "Paste a shorter excerpt." : "Enter the ten-digit number or +1 number without an extension.")
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -324,6 +380,9 @@ private struct Editor: View {
             .disabled(draft.saving)
             .navigationTitle(draft.original != nil ? "Edit call" : draft.suggestion != nil ? "Review call" : "New call")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $draft.lookup) { seed in
+                BusinessLookup(initialName: seed) { number, name in draft.useBusiness(number, name) }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(draft.saving) }
                 ToolbarItem(placement: .confirmationAction) {
@@ -341,6 +400,7 @@ private struct Editor: View {
             defer { draft.saving = false }
             do {
                 _ = try await directory.apply(.put(entry, replacing: draft.original))
+                SuggestionCenter.shared.saved(entry, original: draft.original, suggestion: draft.suggestion)
                 dismiss()
             } catch { draft.error = error.localizedDescription }
         }
@@ -361,15 +421,26 @@ private struct Guide: View {
                     Text("A familiar label is a reminder. Caller ID can be spoofed. This app never blocks calls or overrides Focus or screening.")
                 }
                 Section("Suggested calls") {
-                    Text("In Options → Suggestion sources, choose Calendar, Reminders or Shortcuts imports. The app checks activity on this phone. Tap a suggestion to review its number, label and expiry. Only Save sends a suggestion to caller ID.")
-                    Text("Mail and Messages require a Shortcuts automation. An exact number in several sources is a stronger clue. A possible match by name uses a number from Mail and may be wrong.")
+                    Text("In Options → Suggestion sources, choose Calendar or Reminders. Connect Mail and Messages through Shortcuts. Tap a suggestion to check the number, label and expiry.")
+                    Text("A number found in several sources is a stronger clue. A name match may link a reminder or event to the wrong email.")
+                    Text("On supported devices, you can turn on AI to help distinguish incoming calls from calls you plan to make. It runs on this iPhone and can miss context. Basic matching also works without AI.")
+                    Text("With learning on, the suggestions you save, hide or correct help rank future matches on this iPhone.")
+                }
+                Section("Find a business") {
+                    Text("Open Find a business from Options or the call editor. Review the business name and area before searching Apple Maps. The app sends the displayed search text only when you tap Search.")
+                    Text("Check the address and choose a number to review it in the editor. A branch may call from another line. Maps results require your approval before saving.")
+                }
+                Section("Automatic labels") {
+                    Text("With automatic labels on, a timed event or reminder must mention an incoming call and include a single number. The same number must appear in another source or have repeated recent approvals.")
+                    Text("A generic label like “Likely delivery” can appear without review starting an hour before the expected call. The app never uses an AI guess or Maps result alone to add a label.")
+                    Text("Look for the Automatic badge. Tap a label to edit and save it manually. Swipe left to remove it. Removing all labels also turns off automatic labels.")
                 }
                 Section("In Shortcuts") {
                     Text("Use Expect a Call with a number, short label and duration. Refresh Expected Calls prunes expired entries and reloads caller ID.")
                 }
                 Section("Privacy and expiry") {
-                    Text("Only saved numbers, labels and expiry times go to Phone. The app keeps suggestion data separately on your iPhone. Reset it in Sources. The system keeps its own copy of active labels.")
-                    Text("CallKit has no expiry timer for individual numbers. Check for a successful refresh after the deadline, especially if Background App Refresh is off.")
+                    Text("Phone keeps its own copy of active numbers and labels. Suggestion data stays separate on this iPhone. You can reset it in Sources.")
+                    Text("While open, the app checks suggestions every minute with automatic labels on, or every five minutes otherwise. iOS decides when background refresh runs. Phone may keep expired labels until the next successful refresh. Reopen the app to check.")
                 }
             }.navigationTitle("Caller ID").toolbar { Button("Done") { dismiss() } }
         }
