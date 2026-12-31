@@ -67,6 +67,8 @@ enum Intake {
 enum Edit {
     case refresh, clear, remove(Entry), put(Entry, replacing: Entry?)
 
+    case automatic([Entry])
+
     enum Problem: LocalizedError {
         case existing, stale, invalid, full
         var errorDescription: String? {
@@ -83,15 +85,25 @@ enum Edit {
         var next = rows.filter { $0.until > time }
         func index(_ old: Entry) throws -> Int {
             guard let i = next.firstIndex(where: { $0.number == old.number }),
-                  next[i].label == old.label, next[i].until == old.until else { throw Problem.stale }
+                  next[i] == old else { throw Problem.stale }
             return i
         }
         switch self {
         case .refresh: break
         case .clear: next = []
+        case .automatic(let proposed):
+            // Rebuild only the automatic subset. Always give manual labels priority.
+            next.removeAll { $0.automatic == true }
+            var occupied = Set(next.map(\.number))
+            for entry in proposed where entry.until > time && next.count < 256 {
+                guard entry.automatic == true, entry.label.hasPrefix("Likely "),
+                      Intake.strict(String(entry.number)) == entry.number,
+                      Intake.title(entry.label) == entry.label else { throw Problem.invalid }
+                if occupied.insert(entry.number).inserted { next.append(entry) }
+            }
         case .remove(let old): next.remove(at: try index(old))
         case .put(let entry, let old):
-            guard entry.until > time, Intake.strict(String(entry.number)) == entry.number,
+            guard entry.automatic != true, entry.until > time, Intake.strict(String(entry.number)) == entry.number,
                   Intake.title(entry.label) == entry.label else { throw Problem.invalid }
             if let old { next.remove(at: try index(old)) }
             guard !next.contains(where: { $0.number == entry.number }) else { throw Problem.existing }

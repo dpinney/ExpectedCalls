@@ -71,7 +71,7 @@ private actor ActivityQuery {
                 return event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } != true
             }
             results[.calendar] = events.sorted { $0.startDate < $1.startDate }.prefix(192).map {
-                Self.snapshot($0, source: .calendar, date: $0.startDate, end: $0.endDate)
+                Self.snapshot($0, source: .calendar, date: $0.startDate, end: $0.endDate, timed: !$0.isAllDay)
             }
         }
         if sources.contains(.reminder), !Task.isCancelled,
@@ -106,15 +106,15 @@ private actor ActivityQuery {
             }
         }
         let due = dated.sorted { $0.date < $1.date }.prefix(128).map {
-            snapshot($0.item, source: .reminder, date: $0.date, end: $0.end)
+            snapshot($0.item, source: .reminder, date: $0.date, end: $0.end, timed: $0.end == nil)
         }
         let recentItems = undated.sorted { $0.changed > $1.changed }.prefix(32).map {
-            snapshot($0.item, source: .reminder, date: nil, end: nil)
+            snapshot($0.item, source: .reminder, date: nil, end: nil, timed: false)
         }
         return due + recentItems
     }
 
-    private static func snapshot(_ item: EKCalendarItem, source: CallSource, date: Date?, end: Date?) -> CallContext {
+    private static func snapshot(_ item: EKCalendarItem, source: CallSource, date: Date?, end: Date?, timed: Bool) -> CallContext {
         func excerpt(_ text: String?, limit: Int) -> String {
             String(decoding: (text ?? "").utf8.prefix(limit), as: UTF8.self)
         }
@@ -123,6 +123,6 @@ private actor ActivityQuery {
         let details = [excerpt(item.location, limit: 384), excerpt(telephone, limit: 96),
                        excerpt(item.notes, limit: 3000)].joined(separator: "\n")
         return CallContext(source: source, title: excerpt(item.title, limit: 256), details: details,
-                           date: date, end: end)
+                           date: date, end: end, timed: timed)
     }
 }
