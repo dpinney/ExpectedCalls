@@ -43,7 +43,7 @@ enum SuggestionTests {
         precondition(rank([appointment, appointment]).first?.score == soon[0].score)
         let signature = mail("Office: (617) 555-0123")
         precondition(rank([signature, signature]).isEmpty)
-        precondition(rank([signature, appointment]).first?.score ?? 0 > soon[0].score)
+        precondition((rank([signature, appointment]).first?.score ?? 0) > soon[0].score)
         let second = event("Interview", "617-555-0124", hours: 72)
         precondition(rank([second, appointment]).map(\.id) == [a, b])
         precondition(rank([second, callback]).map(\.id) == [a, b])
@@ -60,7 +60,8 @@ enum SuggestionTests {
             event("Appointment", "Fax: " + number), event("Estimate", number + " ext. 12"),
             event("Estimate", "+44 617-555-0123"), event("Appointment", hours: 169),
             event("Appointment", hours: -5), reminder("Callback", hours: -25),
-            reminder("Call the plumber"), reminder("Do not call the clinic"),
+            reminder("Call the plumber"), reminder("Do not call the clinic"), reminder("I'll call the clinic"),
+            reminder("Not expecting a call"), event("Appointment cancellation"), event("Appointment", number + " (Fax)"),
             mail("Call us to book an appointment at " + number), mail("Your driver will call you at " + number),
             mail("Delivery\nUnsubscribe\nTel: " + number), mail("Promo code: SALE\nDelivery " + number),
             mail("Shipment\nOn Tuesday Pat wrote:\nDriver will call from " + number),
@@ -69,11 +70,8 @@ enum SuggestionTests {
         ] {
             precondition(rank([unwanted]).isEmpty, "Unexpected suggestion for \(unwanted.title) \(unwanted.details)")
         }
-        var outbound = SuggestionEngine.evidence(mail("Please call us at " + number), now: now)
-        for index in outbound.indices {
-            outbound[index].topics = ContextTopics.make("Beacon Plumbing", salt: UUID())
-        }
-        precondition(rank([event("Beacon Plumbing estimate", "")], outbound).isEmpty)
+        let outbound = SuggestionEngine.evidence(mail("Please call us at " + number), now: now)
+        precondition(outbound.isEmpty)
         print("PASS contextual ranking, expiry, cross-source corroboration, import privacy and noise suppression")
     }
 }

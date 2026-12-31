@@ -50,4 +50,20 @@ check_screen light 5
 xcrun simctl ui "$device" appearance dark
 xcrun simctl ui "$device" content_size extra-extra-large
 check_screen dark 3
-echo 'PASS simulator launch and appearance changes'
+# Exercise imports through the exact same serializer as the host. Do this
+# only in this script's newly created phone, never in an existing simulator.
+xcrun simctl terminate "$device" "$BUNDLE_ID"
+xcrun simctl ui "$device" appearance light
+xcrun simctl ui "$device" content_size large
+data=$(xcrun simctl get_app_container "$device" "$BUNDLE_ID" data)
+test -n "$data"
+mkdir -p "$data/Library/Application Support/Suggestions"
+cc -c Core/Rules.c -o "$tmp/rules.o"
+swiftc -import-objc-header Core/Rules.h "$tmp/rules.o" Core/Store.swift Host/Intake.swift \
+    Host/ContextTopics.swift Host/Suggestions.swift Host/SuggestionInbox.swift \
+    Tests/InboxTests.swift -o "$tmp/createFixture"
+EXPECTED_SIMULATOR_FIXTURE="$data/Library/Application Support/Suggestions/inbox-v1.json" "$tmp/createFixture"
+launch=$(xcrun simctl launch "$device" "$BUNDLE_ID")
+pid="${launch##* }"
+check_screen suggestions 4
+echo 'PASS simulator launch, appearance changes and relaunch with synthetic suggestions'

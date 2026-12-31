@@ -20,6 +20,7 @@ struct SuggestionInbox: Codable, Equatable, Sendable {
     mutating func prune(now: Date) {
         imports.removeAll { !enabled.contains($0.source) || $0.expiry <= now }
         muted = muted.filter { $0.value > now }
+        if let date = lastMail, now.timeIntervalSince(date) >= 72 * 3600 { lastMail = nil }
     }
 
     mutating func hide(_ number: Int64, until: Date) {

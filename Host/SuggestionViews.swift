@@ -33,6 +33,9 @@ struct SuggestionSection: View {
                 if rows.isEmpty {
                     Text(center.busy ? "Checking for callbacks…" : "No new likely calls")
                         .font(.subheadline).foregroundStyle(.secondary)
+                    if !center.busy && center.inbox.enabled.contains(.mail) && center.inbox.lastMail == nil {
+                        Button("Set up the Mail automation", action: setup)
+                    }
                 }
                 ForEach(Array(rows.prefix(expanded ? rows.count : 3))) { item in
                     Button { review(item) } label: {

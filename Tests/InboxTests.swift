@@ -13,7 +13,7 @@ enum InboxTests {
             let mail = CallContext(source: .mail, title: subject, details: "Confidential\nTel: " + number, date: now, end: nil)
             return SuggestionInbox.extract(mail, salt: state.salt, now: now)
         }
-        let source = "Beacon Plumbing"
+        let source = "Beacon Windows"
         let one = extract(source, "(617) 555-0123")
         let two = extract(source, "617-555-0124")
         precondition(one.count == 1 && two.count == 1)
@@ -24,7 +24,7 @@ enum InboxTests {
         for _ in 0..<3 { state.receive(one, from: .mail, now: now) }
         precondition(state.imports.count == 1 && state.lastMail == now)
         let json = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
-        precondition(!json.contains("Beacon") && !json.contains("Plumbing") && !json.contains("Confidential"))
+        precondition(!json.contains("Beacon") && !json.contains("Windows") && !json.contains("Confidential"))
         try file.write(state)
         let restored = try file.read()
         precondition(restored == state)
@@ -32,12 +32,13 @@ enum InboxTests {
             let event = CallContext(source: .calendar, title: title, details: notes, date: now + 3600, end: now + 5400)
             return SuggestionEngine.rank([event], now: now, stored: state.imports)
         }
-        let title = "BEACON Plumbing estimate"
+        let title = "BEACON Windows estimate"
+        precondition(rank("Beacon Windows").first?.reason.contains("by name") == true)
         let linked = rank(title)
         precondition(linked.count == 1 && linked[0].sources == [.calendar, .mail])
         precondition(linked[0].number == 16175550123 && linked[0].reason.contains("by name"))
         precondition(linked[0].expiry == now + 5400 + 4 * 3600 && linked[0].date == now + 3600)
-        precondition(rank("Beacon service").isEmpty && rank("Other Plumbing estimate").isEmpty)
+        precondition(rank("Beacon service").isEmpty && rank("Other Windows estimate").isEmpty)
         precondition(rank(title, "Cancelled").isEmpty)
         precondition(rank(title, "Phone: 617-555-0198").map(\.number) == [16175550198])
         let entry = Entry(number: linked[0].number, label: "Already saved", until: Int64(now.timeIntervalSince1970) + 500)
@@ -59,6 +60,25 @@ enum InboxTests {
         try file.write(state)
         let disabled = try file.read()
         precondition(state == disabled)
+        // Only the clean, disposable simulator uses this fictional example.
+        if let output = ProcessInfo.processInfo.environment["EXPECTED_SIMULATOR_FIXTURE"] {
+            var preview = SuggestionInbox()
+            preview.set(.mail, enabled: true)
+            preview.set(.shared, enabled: true)
+            let clock = Date()
+            let examples = [
+                CallContext(source: .mail, title: "Your estimate", details: "Technician will call from 617-555-0123",
+                            date: clock, end: nil),
+                CallContext(source: .shared, title: "", details: "Delivery driver: 617-555-0124", date: clock, end: nil)
+            ]
+            for example in examples {
+                let facts = SuggestionInbox.extract(example, salt: preview.salt, now: clock)
+                preview.receive(facts, from: example.source, now: clock)
+            }
+            let suggestions = SuggestionEngine.rank([], now: clock, stored: preview.imports)
+            precondition(suggestions.map(\.label) == ["Estimate", "Delivery"])
+            try JSONEncoder().encode(preview).write(to: URL(fileURLWithPath: output))
+        }
         print("PASS consent, local round trip, redaction, inferred matches, conflicting lines, hiding, expiry and opt-out")
     }
 }

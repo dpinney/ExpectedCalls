@@ -6,7 +6,7 @@ import Foundation
 struct ContextTopics: Codable, Equatable, Sendable {
     let salt: UUID
     let pairs: Set<Data>
-    static let empty = ContextTopics(salt: UUID(), pairs: [])
+    static let empty = ContextTopics(salt: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, pairs: [])
 
     private static let noise = Set("""
         about after afternoon again appointment arrival arrived available back before booking booked
