@@ -1,0 +1,64 @@
+import Foundation
+
+@main
+enum InboxTests {
+    static func main() throws {
+        let now = Date(timeIntervalSince1970: 1_801_000_000)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = InboxFile(directory: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var state = try file.read()
+        precondition(state.enabled.isEmpty)
+        func extract(_ subject: String, _ number: String) -> [CallEvidence] {
+            let mail = CallContext(source: .mail, title: subject, details: "Confidential\nTel: " + number, date: now, end: nil)
+            return SuggestionInbox.extract(mail, salt: state.salt, now: now)
+        }
+        let source = "Beacon Plumbing"
+        let one = extract(source, "(617) 555-0123")
+        let two = extract(source, "617-555-0124")
+        precondition(one.count == 1 && two.count == 1)
+        state.receive(one, from: .mail, now: now)
+        precondition(state.imports.isEmpty && state.lastMail == nil)
+        state.set(.mail, enabled: true)
+        state.set(.calendar, enabled: true)
+        for _ in 0..<3 { state.receive(one, from: .mail, now: now) }
+        precondition(state.imports.count == 1 && state.lastMail == now)
+        let json = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
+        precondition(!json.contains("Beacon") && !json.contains("Plumbing") && !json.contains("Confidential"))
+        try file.write(state)
+        let restored = try file.read()
+        precondition(restored == state)
+        func rank(_ title: String, _ notes: String = "") -> [CallSuggestion] {
+            let event = CallContext(source: .calendar, title: title, details: notes, date: now + 3600, end: now + 5400)
+            return SuggestionEngine.rank([event], now: now, stored: state.imports)
+        }
+        let title = "BEACON Plumbing estimate"
+        let linked = rank(title)
+        precondition(linked.count == 1 && linked[0].sources == [.calendar, .mail])
+        precondition(linked[0].number == 16175550123 && linked[0].reason.contains("by name"))
+        precondition(linked[0].expiry == now + 5400 + 4 * 3600 && linked[0].date == now + 3600)
+        precondition(rank("Beacon service").isEmpty && rank("Other Plumbing estimate").isEmpty)
+        precondition(rank(title, "Cancelled").isEmpty)
+        precondition(rank(title, "Phone: 617-555-0198").map(\.number) == [16175550198])
+        let entry = Entry(number: linked[0].number, label: "Already saved", until: Int64(now.timeIntervalSince1970) + 500)
+        precondition(state.visible(linked, saved: [entry], now: now).isEmpty)
+        state.hide(entry.number, until: now + 300)
+        precondition(state.visible(linked, saved: [], now: now).isEmpty)
+        precondition(state.visible(linked, saved: [], now: now + 301).count == 1)
+        state.unhide()
+        precondition(state.visible(linked, saved: [], now: now).count == 1)
+        state.receive(two, from: .mail, now: now)
+        precondition(rank(title).isEmpty)
+        precondition(ContextTopics.make("Appointment confirmation", salt: state.salt).pairs.isEmpty)
+        state.prune(now: now + 72 * 3600)
+        precondition(state.imports.isEmpty)
+        state.receive(one, from: .mail, now: now)
+        state.set(.mail, enabled: false)
+        precondition(state.lastMail == nil && state.imports.isEmpty && state.enabled == [.calendar])
+        precondition(state.salt != restored.salt)
+        try file.write(state)
+        let disabled = try file.read()
+        precondition(state == disabled)
+        print("PASS consent, local round trip, redaction, inferred matches, conflicting lines, hiding, expiry and opt-out")
+    }
+}

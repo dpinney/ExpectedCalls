@@ -22,6 +22,10 @@
 	<string>group.$(EXPECTED_BASE)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Find likely callers in upcoming appointments, locations and notes. Review each number before saving. Expected Calls never edits your calendar.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Look for callbacks in open reminders and their notes. Suggestions stay on this phone. Expected Calls never edits reminders.</string>
 	<key>UIBackgroundModes</key>
     <array><string>fetch</string></array>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
