@@ -35,6 +35,11 @@ struct CallEvidence: Codable, Equatable, Sendable {
     fileprivate let inbound: Bool
     fileprivate let direct: Bool
     var label: String { activity == .unknown && inbound ? "Callback" : activity.rawValue }
+
+    func repeats(_ other: CallEvidence) -> Bool {
+        source == other.source && number == other.number && topics == other.topics &&
+            activity == other.activity && inbound == other.inbound && direct == other.direct
+    }
 }
 
 fileprivate enum Activity: String, Codable, Sendable {
@@ -116,7 +121,11 @@ enum SuggestionEngine {
         let incomingText = incoming.matches(text)
         let outgoingText = outgoing.matches(text)
         return hits.compactMap { hit in
-            let inbound = onlyOne ? incomingText : incoming.matches(hit.line)
+            let localCue = incoming.matches(hit.line)
+            // A promise elsewhere in the message must not turn a separate
+            // "call customer support" line into the expected caller.
+            if !localCue && outgoing.matches(hit.line) { return nil }
+            let inbound = onlyOne ? incomingText : localCue
             if !onlyOne && incomingText && !inbound { return nil }
             if !inbound && (onlyOne ? outgoingText : outgoing.matches(hit.line)) { return nil }
             return CallEvidence(source: context.source, number: hit.number, date: context.date ?? (imported ? now : nil),

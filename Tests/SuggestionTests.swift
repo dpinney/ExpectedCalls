@@ -63,6 +63,8 @@ enum SuggestionTests {
             reminder("Call the plumber"), reminder("Do not call the clinic"), reminder("I'll call the clinic"),
             reminder("Not expecting a call"), event("Appointment cancellation"), event("Appointment", number + " (Fax)"),
             mail("Call us to book an appointment at " + number), mail("Your driver will call you at " + number),
+            mail("Your driver will call you at 617-555-0123\nPlease call customer support at 617-555-0124"),
+            mail("Expect a callback today.\nPlease call us at 617-555-0123"),
             mail("Delivery\nUnsubscribe\nTel: " + number), mail("Promo code: SALE\nDelivery " + number),
             mail("Shipment\nOn Tuesday Pat wrote:\nDriver will call from " + number),
             mail("Verification code\nExpect a call from " + number),

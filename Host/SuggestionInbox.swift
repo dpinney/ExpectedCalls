@@ -52,7 +52,10 @@ struct SuggestionInbox: Codable, Equatable, Sendable {
         if source == .mail { lastMail = now }
         prune(now: now)
         for item in items where item.source == source && item.expiry > now {
-            imports.removeAll { $0.number == item.number && $0.source == source && $0.topics == item.topics }
+            if imports.contains(where: { $0.repeats(item) && ($0.date ?? .distantPast) > (item.date ?? .distantPast) }) {
+                continue
+            }
+            imports.removeAll { $0.repeats(item) }
             imports.append(item)
         }
         imports = Array(imports.suffix(128))

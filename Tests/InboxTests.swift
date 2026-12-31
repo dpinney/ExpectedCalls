@@ -23,6 +23,17 @@ enum InboxTests {
         state.set(.calendar, enabled: true)
         for _ in 0..<3 { state.receive(one, from: .mail, now: now) }
         precondition(state.imports.count == 1 && state.lastMail == now)
+        var repeated = state
+        repeated.clearImports()
+        for (index, text) in ["Technician will call from 617-555-0123", "Office: 617-555-0123"].enumerated() {
+            let time = now + Double(index) * 30
+            let note = CallContext(source: .mail, title: "", details: text, date: time, end: nil)
+            let facts = SuggestionInbox.extract(note, salt: repeated.salt, now: time)
+            repeated.receive(facts, from: .mail, now: time)
+        }
+        let combined = SuggestionEngine.rank([], now: now + 30, stored: repeated.imports)
+        precondition(combined.count == 1 && combined[0].expiry == now + 72 * 3600)
+        precondition(SuggestionEngine.rank([], now: now + 72 * 3600, stored: repeated.imports).isEmpty)
         let json = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
         precondition(!json.contains("Beacon") && !json.contains("Windows") && !json.contains("Confidential"))
         try file.write(state)

@@ -27,7 +27,7 @@ struct SuggestionSection: View {
                     }.contentShape(Rectangle()).padding(.vertical, 4)
                 }.buttonStyle(.plain)
             } else {
-                if !center.failed.isEmpty {
+                if !center.failed.isDisjoint(with: center.inbox.enabled) {
                     Button("Check source access", systemImage: "exclamationmark.triangle", action: setup)
                 }
                 if rows.isEmpty {
